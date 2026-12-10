@@ -792,20 +792,35 @@ class StockListController extends Controller
             });
 
         $dates = $records->pluck('record_date')->unique()->sortDesc()->values();
+        $recentCutoff = now()->subMonths(3)->toDateString();
         $rows = $records->groupBy(function ($record) {
             return trim((string) $record->symbol);
         })->filter(function ($symbolRows, $symbol) {
             return $symbol !== '';
-        })->map(function ($symbolRows, $symbol) {
+        })->map(function ($symbolRows, $symbol) use ($recentCutoff) {
             $latestRecord = $symbolRows->sortByDesc('created_at')->first();
             $changes = $symbolRows->mapWithKeys(function ($record) {
                 return [$record->record_date => $record->change];
             });
+            $validChanges = $symbolRows->map(function ($record) {
+                return [
+                    'date' => $record->record_date,
+                    'percentage' => $this->numberValue(str_replace('%', '', (string) $record->change)),
+                ];
+            })->filter(function ($record) {
+                return $record['percentage'] !== null;
+            });
+            $recentChanges = $validChanges->filter(function ($record) use ($recentCutoff) {
+                return $record['date'] >= $recentCutoff;
+            });
+            $averageChanges = $recentChanges->isNotEmpty() ? $recentChanges : $validChanges;
 
             return (object) [
                 'symbol' => $symbol,
                 'price' => $latestRecord->close,
                 'changes' => $changes,
+                'occurrence_count' => $symbolRows->count(),
+                'average_buy_percentage' => $averageChanges->avg('percentage'),
                 'is_whatched' => $symbolRows->contains(function ($record) {
                     return (bool) ($record->is_whatched ?? false);
                 }),

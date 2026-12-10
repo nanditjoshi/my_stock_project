@@ -133,7 +133,7 @@
                             @foreach($journals as $journal)
                                 <tr>
                                 
-                                    <td><strong>{{ $journal->symbol }}</strong></td>
+                                    <td><strong><a href="https://www.tradingview.com/chart/?symbol=NSE:{{ rawurlencode((string) $journal->symbol) }}" target="_blank" rel="noopener noreferrer">{{ $journal->symbol }}</a></strong></td>
                                     <td>{{ \Illuminate\Support\Carbon::parse($journal->entry_date)->format('d/m/Y') }}</td>
                                     <td>{{ $journal->exit_date ? \Illuminate\Support\Carbon::parse($journal->exit_date)->format('d/m/Y') : '—' }}</td>
                                 

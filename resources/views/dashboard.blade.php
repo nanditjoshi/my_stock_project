@@ -12,8 +12,8 @@
         z-index: 2;
     }
 
-    .sm-data-table .sm-symbol-column { left: 0; min-width: 150px; }
-    .sm-data-table .sm-price-column { left: 150px; min-width: 90px; }
+    .sm-data-table .sm-symbol-column { left: 0; width: 150px; min-width: 150px; max-width: 150px; }
+    .sm-data-table .sm-price-column { left: 150px; width: 90px; min-width: 90px; max-width: 90px; }
     .sm-data-table thead .sm-symbol-column,
     .sm-data-table thead .sm-price-column { z-index: 3; }
     .sm-data-table .sm-date-column { padding: .3rem .45rem; white-space: nowrap; width: 1%; }
@@ -113,6 +113,7 @@
                                 <tr>
                                     <td class="sm-symbol-column">
                                         <a class="stock-symbol-preview" href="https://www.tradingview.com/chart/?symbol=NSE:{{ rawurlencode((string) $row->symbol) }}" data-symbol="{{ $row->symbol }}" target="_blank" rel="noopener noreferrer">{{ $row->symbol }}</a>
+                                        <span class="text-muted">({{ $row->occurrence_count }})</span>
                                         <button type="button" class="btn btn-link btn-sm p-0 ml-1 watched-toggle" data-table="30w_ema_cross" data-symbol="{{ $row->symbol }}" data-is-whatched="{{ $row->is_whatched ? '1' : '0' }}" aria-label="Toggle watched status"><i class="fas fa-star {{ $row->is_whatched ? 'text-success' : 'text-muted' }}"></i></button>
                                     </td>
                                     <td class="sm-price-column">{{ $row->price }}</td>

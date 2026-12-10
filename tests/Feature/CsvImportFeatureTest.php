@@ -56,4 +56,41 @@ class CsvImportFeatureTest extends \Tests\TestCase
 
         Schema::dropIfExists($table);
     }
+
+    public function test_csv_import_sets_created_at_to_today_for_existing_table(): void
+    {
+        $table = 'csv_existing_test_' . uniqid();
+        $today = now()->toDateString();
+
+        Schema::dropIfExists($table);
+        Schema::create($table, function ($tableBlueprint) {
+            $tableBlueprint->string('name')->nullable();
+            $tableBlueprint->dateTime('created_at')->nullable();
+        });
+
+        $file = UploadedFile::fake()->createWithContent(
+            'sample.csv',
+            "name,created_at\nAlice,2000-01-01 00:00:00\n"
+        );
+
+        $request = new Request();
+        $request->setMethod('POST');
+        $request->request->add([
+            'mode' => 'existing',
+            'selected_table' => $table,
+        ]);
+        $request->files->add([
+            'file' => $file,
+        ]);
+
+        $controller = new CsvImportController();
+        $response = $controller->store($request);
+
+        $this->assertEquals(302, $response->getStatusCode());
+        $record = DB::table($table)->first();
+        $this->assertNotNull($record);
+        $this->assertSame($today, \Illuminate\Support\Carbon::parse($record->created_at)->toDateString());
+
+        Schema::dropIfExists($table);
+    }
 }

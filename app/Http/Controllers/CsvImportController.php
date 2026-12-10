@@ -136,6 +136,10 @@ class CsvImportController extends Controller
                 }
             }
 
+            if (in_array('created_at', $existingColumns, true)) {
+                $rowData['created_at'] = now();
+            }
+
             if (!empty($rowData)) {
                 DB::table($table)->insert($rowData);
                 $rowCount++;

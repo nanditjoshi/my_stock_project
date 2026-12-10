@@ -3,19 +3,106 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 
 class TradingJournalController extends Controller
 {
     public function index()
     {
+        $this->syncCurrentPricesOnceDaily();
+
         $journals = DB::table('trading_journals')
             ->orderByDesc('entry_date')
             ->orderByDesc('id')
             ->paginate(15);
 
         return view('trading-journals.index', compact('journals'));
+    }
+
+    protected function syncCurrentPricesOnceDaily(): void
+    {
+        $cacheKey = 'trading-journals-current-prices:' . now()->toDateString();
+        if (Cache::has($cacheKey)) {
+            return;
+        }
+
+        $symbols = DB::table('trading_journals')
+            ->whereNotNull('symbol')
+            ->distinct()
+            ->pluck('symbol')
+            ->map(static function ($symbol) {
+                return trim((string) $symbol);
+            })
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($symbols->isEmpty() || !Cache::add($cacheKey, true, now()->addDay()->startOfDay())) {
+            return;
+        }
+
+        foreach ($symbols as $symbol) {
+            try {
+                $response = Http::acceptJson()
+                    ->timeout(10)
+                    ->get('http://127.0.0.1:8001/api/v1/stocks', [
+                        'symbol' => $symbol,
+                        'exchange' => 'NSE',
+                    ]);
+
+                if ($response->status() === 503) {
+                    $response = Http::acceptJson()
+                        ->timeout(10)
+                        ->get('http://127.0.0.1:8001/api/v1/stocks', [
+                            'symbol' => $symbol,
+                            'exchange' => 'BSE',
+                        ]);
+                }
+
+                if ($response->failed()) {
+                    continue;
+                }
+
+                $payload = $response->json();
+                $data = is_array($payload) ? ($payload['data'] ?? $payload['result'] ?? $payload) : [];
+                $data = is_array($data) && isset($data[0]) && is_array($data[0]) ? $data[0] : $data;
+                if (!is_array($data)) {
+                    continue;
+                }
+
+                $currentPrice = null;
+                foreach (['current_price', 'currentPrice', 'price', 'close'] as $key) {
+                    if (!array_key_exists($key, $data)) {
+                        continue;
+                    }
+
+                    $value = $data[$key];
+                    if (is_numeric($value)) {
+                        $currentPrice = (float) $value;
+                    } elseif (is_string($value) && is_numeric(str_replace(',', '', trim($value)))) {
+                        $currentPrice = (float) str_replace(',', '', trim($value));
+                    }
+
+                    if ($currentPrice !== null) {
+                        break;
+                    }
+                }
+
+                if ($currentPrice !== null) {
+                    DB::table('trading_journals')
+                        ->where('symbol', $symbol)
+                        ->update([
+                            'current_price' => $currentPrice,
+                            'updated_at' => now(),
+                        ]);
+                }
+            } catch (\Throwable $exception) {
+                continue;
+            }
+        }
     }
 
     public function searchSymbols(Request $request)

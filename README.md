@@ -186,6 +186,7 @@ The report request uses the OpenAI Responses API with web search to produce an e
 
 - The first CSV row is used as the column header row.
 - When creating a new table, the importer normalizes names and infers basic column types.
+- Imported records receive the current date/time in `created_at`; a `created_at` value in the CSV is ignored.
 - CSVs used by stock-list features should include a `symbol` column. `price`, `close`, `volume`, and `created_at` are used when available.
 - The importer uses MySQL table discovery (`SHOW TABLES`), so a MySQL-compatible connection is required.
 

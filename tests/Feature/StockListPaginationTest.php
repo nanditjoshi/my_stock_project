@@ -10,6 +10,20 @@ use Illuminate\Support\Facades\Schema;
 
 class StockListPaginationTest extends \Tests\TestCase
 {
+    private $originalDatabaseConfig = null;
+
+    protected function tearDown(): void
+    {
+        if ($this->originalDatabaseConfig !== null) {
+            config($this->originalDatabaseConfig);
+            DB::setDefaultConnection($this->originalDatabaseConfig['database.default']);
+            DB::purge('sqlite');
+            DB::purge($this->originalDatabaseConfig['database.default']);
+        }
+
+        parent::tearDown();
+    }
+
     public function test_selected_table_can_order_volume_column_descending(): void
     {
         $table = 'stock_list_volume_sort_' . uniqid();
@@ -180,6 +194,77 @@ class StockListPaginationTest extends \Tests\TestCase
         $counts = $response->getData()['rows']->pluck('symbol_occurrence_count', 'symbol')->all();
 
         $this->assertSame(['ALP' => 2, 'BET' => 1], $counts);
+
+        Schema::dropIfExists($table);
+    }
+
+    public function test_dashboard_sm_data_includes_symbol_counts_and_percentage_averages(): void
+    {
+        $this->originalDatabaseConfig = [
+            'database.default' => config('database.default'),
+            'database.connections.sqlite.database' => config('database.connections.sqlite.database'),
+        ];
+        config([
+            'database.default' => 'sqlite',
+            'database.connections.sqlite.database' => ':memory:',
+        ]);
+        DB::purge('sqlite');
+        DB::setDefaultConnection('sqlite');
+
+        $table = '30w_ema_cross';
+        Schema::dropIfExists($table);
+        Schema::create($table, function ($tableBlueprint) {
+            $tableBlueprint->string('symbol')->nullable();
+            $tableBlueprint->string('close')->nullable();
+            $tableBlueprint->string('change')->nullable();
+            $tableBlueprint->dateTime('created_at')->nullable();
+        });
+
+        $rows = [
+            [
+                'symbol' => 'RECENT',
+                'close' => '100',
+                'change' => '-50%',
+                'created_at' => now()->subMonths(4)->toDateTimeString(),
+            ],
+            [
+                'symbol' => 'FALLBACK',
+                'close' => '50',
+                'change' => '5%',
+                'created_at' => now()->subMonths(4)->toDateTimeString(),
+            ],
+            [
+                'symbol' => 'FALLBACK',
+                'close' => '55',
+                'change' => '3%',
+                'created_at' => now()->subMonths(5)->toDateTimeString(),
+            ],
+        ];
+
+        for ($day = 0; $day < 26; $day++) {
+            $rows[] = [
+                'symbol' => 'RECENT',
+                'close' => '100',
+                'change' => $day % 2 === 0 ? '10%' : '20%',
+                'created_at' => now()->subDays($day)->toDateTimeString(),
+            ];
+        }
+
+        DB::table($table)->insert($rows);
+
+        $response = (new StockListController())->dashboard();
+        $data = $response->getData()['smData'];
+        $rowsBySymbol = $data['rows']->keyBy('symbol');
+
+        $this->assertSame(27, $rowsBySymbol['RECENT']->occurrence_count);
+        $this->assertEquals(15, $rowsBySymbol['RECENT']->average_buy_percentage);
+        $this->assertSame(2, $rowsBySymbol['FALLBACK']->occurrence_count);
+        $this->assertEquals(4, $rowsBySymbol['FALLBACK']->average_buy_percentage);
+        $this->assertGreaterThanOrEqual(25, $data['dates']->count());
+        $html = $response->render();
+        $this->assertStringNotContainsString('Times Seen', $html);
+        $this->assertSame(1, preg_match('/RECENT<\/a>\s*<span class="text-muted">\(27\)<\/span>/', $html));
+        $this->assertStringNotContainsString('Avg Buy % (3M)', $html);
 
         Schema::dropIfExists($table);
     }
